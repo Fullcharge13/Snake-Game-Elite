@@ -1,0 +1,13 @@
+# Environments
+venv/
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Project Specific
+high_scores.json
+.gemini/
