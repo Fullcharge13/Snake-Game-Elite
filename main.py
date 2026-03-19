@@ -360,7 +360,8 @@ def main():
             game_surf.blit(f_l.render("GAME OVER", True, COLOR_FOOD), (WIDTH//2-130, 60))
             game_surf.blit(f_m.render(f"FINAL SCORE: {score}", True, COLOR_TEXT), (WIDTH//2-100, 140))
             for i, b in enumerate(o_btns):
-                hov = b['rect'].collidepoint(m_pos); if hov: selected_idx = i
+                hov = b['rect'].collidepoint(m_pos)
+                if hov: selected_idx = i
                 draw_button(game_surf, b['text'], b['rect'], f_m, selected_idx == i)
                 if (hov or selected_idx == i) and action:
                     s_clk.play()
@@ -372,7 +373,8 @@ def main():
             game_surf.blit(f_l.render("VICTORY!", True, (255, 215, 0)), (WIDTH//2-100, 60))
             game_surf.blit(f_m.render(f"LEVEL {difficulty} CLEARED!", True, COLOR_TEXT), (WIDTH//2-130, 140))
             for i, b in enumerate(w_btns):
-                hov = b['rect'].collidepoint(m_pos); if hov: selected_idx = i
+                hov = b['rect'].collidepoint(m_pos)
+                if hov: selected_idx = i
                 draw_button(game_surf, b['text'], b['rect'], f_m, selected_idx == i)
                 if (hov or selected_idx == i) and action:
                     s_clk.play()
