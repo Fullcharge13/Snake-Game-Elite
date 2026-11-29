@@ -11,6 +11,12 @@ separate from drawing so they can be tested without a window.
 - **JSON**: high scores (`high_scores.json`, next to `game.py`)
 - **pytest**: tests
 
+## Two versions, one set of rules
+- Desktop: Python/pygame (`game.py`, `main.py`).
+- Browser (phones and computers, GitHub Pages): `index.html`, `web/game.js`, `web/layout.js`, `web/main.js`.
+- `web/game.js` mirrors `game.py` line for line. **A rule change goes into both files and both
+  test suites** (`tests/test_game.py`, `web/tests/game.test.mjs`).
+
 ## Files
 - `game.py` — rules only. `Game` holds the whole state; constants for board size,
   difficulties (`DIFFICULTIES`) and every timer in seconds live at the top.
@@ -19,6 +25,16 @@ separate from drawing so they can be tested without a window.
   `CRASH`, `VICTORY`).
 - `tests/test_game.py` — rule tests. `tests/test_smoke.py` — runs the real main loop with a
   dummy display and scripted keys.
+- `index.html` — browser page (canvas only); loads `web/main.js` as an ES module.
+- `web/game.js` — browser rules, same interface in camelCase (`queueDirection("UP")`, `update(dt)`,
+  `levelScore`, …); cells are `[x, y]` arrays compared with `sameCell`. Menu has no QUIT.
+- `web/layout.js` — `computeLayout(w, h, isTouch)` (board, touch pad below/sides, pause/mute buttons,
+  all ≥44 px) and `swipeDirection(dx, dy)`.
+- `web/main.js` — drawing, keyboard/pointer input, Web Audio beeps, localStorage scores
+  (`snakeEliteScores`), auto-pause when the tab is hidden. Exposes `window.__game` / `window.__ui`
+  for the browser check.
+- `web/tests/` — `node --test` rule/layout tests and `browser_check.py` (Playwright, headless Chrome
+  at 390×844, 320×568, 844×390, 1280×800).
 - `docs/superpowers/` — design and plan documents.
 
 ## Architecture
@@ -49,6 +65,9 @@ pip install -r requirements.txt        # game
 pip install -r requirements-dev.txt    # tests
 python main.py
 python -m pytest
+npm test                               # browser rules + layout
+python web/tests/browser_check.py      # browser version in headless Chrome
+python -m http.server                  # play the browser version at localhost:8000
 ```
 
 ## Development Conventions

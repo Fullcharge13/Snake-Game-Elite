@@ -12,3 +12,5 @@ __pycache__/
 high_scores.json
 .gemini/
 .pytest_cache/
+.superpowers/
+node_modules/
