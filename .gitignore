@@ -11,3 +11,4 @@ __pycache__/
 # Project Specific
 high_scores.json
 .gemini/
+.pytest_cache/
