@@ -55,8 +55,14 @@ let paused = false, selected = 0, particles = [], shake = { power: 0, time: 0 };
 const pressed = {}; // pad buttons being held, for highlight
 
 function resize() {
+  const wasLandscape = viewW > viewH;
   viewW = window.innerWidth;
   viewH = window.innerHeight;
+  // Turning the phone mid-game pauses it (the snake would keep moving during the rotation).
+  if (isTouch && layout && wasLandscape !== viewW > viewH) setPaused(true);
+  // Exact CSS size, so touches line up with what is drawn even on browsers without dvh units.
+  canvas.style.width = `${viewW}px`;
+  canvas.style.height = `${viewH}px`;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(viewW * dpr);
   canvas.height = Math.round(viewH * dpr);
@@ -66,14 +72,66 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-// Menu buttons are placed in screen pixels so they stay finger-sized on phones.
-function menuRects() {
-  const n = game.options().length;
-  const w = Math.min(280, viewW - 40), h = 52, gap = 12;
-  const top = game.state === "MENU" ? Math.max(viewH * 0.38, 150) : Math.max(viewH * 0.48, 190);
-  const startY = Math.min(top, viewH - n * (h + gap) - 8);
-  return Array.from({ length: n }, (_, i) => ({ x: (viewW - w) / 2, y: startY + i * (h + gap), w, h }));
+// Menu screens are laid out in screen pixels so buttons stay finger-sized on phones.
+// Tall screens: text on top, buttons in a column. Short screens: buttons in one row at the bottom.
+function menuLines() {
+  const big = Math.min(48, viewW / 8);
+  if (game.state === "MENU") {
+    const best = game.highScores[0]?.score ?? 0;
+    return [
+      ["SNAKE GAME", big, C.snake, "800"],
+      ["ELITE EDITION", big * 0.38, "#b4b4c8", "600"],
+      [`BEST SCORE: ${best}`, 15, "#c8c8c8", "normal"],
+      [isTouch ? "Swipe or use the arrow buttons" : "Arrow keys / WASD · P pause · M mute", 13, "#8c8ca0", "normal"],
+    ];
+  }
+  if (game.state === "GAME_OVER") {
+    const lines = [["GAME OVER", big, C.food, "800"], [`FINAL SCORE: ${game.score}`, 20, C.text, "normal"]];
+    if (!isTouch) lines.push(["R to restart", 13, "#8c8ca0", "normal"]);
+    return lines;
+  }
+  return [
+    [game.finalClear ? "ALL CLEAR!" : "VICTORY!", big, C.gold, "800"],
+    [game.finalClear ? `FINAL SCORE: ${game.score}` : `LEVEL ${game.difficulty} CLEARED!`, 20, C.text, "normal"],
+  ];
 }
+
+function menuLayout() {
+  const n = game.options().length, gap = 12, M = 8;
+  let lines = menuLines();
+  const height = (ls) => ls.reduce((t, l) => t + l[1] * 1.3, 0);
+  let rects;
+  // Tall: a column of buttons, text block just above it
+  const w = Math.min(280, viewW - 40), h = 52;
+  const colH = n * h + (n - 1) * gap;
+  let top = Math.min(Math.max(viewH * (game.state === "MENU" ? 0.38 : 0.48), 150), viewH - colH - M);
+  top = Math.max(top, M + height(lines) + 20);
+  if (top + colH <= viewH - M) {
+    rects = Array.from({ length: n }, (_, i) => ({ x: (viewW - w) / 2, y: top + i * (h + gap), w, h }));
+  } else {
+    // Short: one row of buttons at the bottom, text shrunk to fit above it
+    const rh = 48, rw = Math.min(200, (viewW - 2 * 20 - (n - 1) * gap) / n);
+    const rowY = viewH - rh - M - 4;
+    const x0 = (viewW - (n * rw + (n - 1) * gap)) / 2;
+    rects = Array.from({ length: n }, (_, i) => ({ x: x0 + i * (rw + gap), y: rowY, w: rw, h: rh }));
+    const room = rowY - 12 - M;
+    const k = Math.min(1, room / height(lines));
+    lines = lines.map(([t, size, c, wt]) => [t, size * k, c, wt]);
+    top = M + 12 + height(lines) + Math.max(0, (room - height(lines)) / 2);
+  }
+  // Text block ends 20px above the buttons (vertically centred in the space in short mode)
+  const textBottom = rects[0].y - (rects.length > 1 && rects[1].y === rects[0].y ? Math.max(12, (rects[0].y - M - height(lines)) / 2) : 20);
+  let y = textBottom - height(lines);
+  const titleTop = y;
+  const placed = lines.map(([t, size, c, wt]) => {
+    const line = { text: t, size, color: c, weight: wt, y: y + size * 0.65 };
+    y += size * 1.3;
+    return line;
+  });
+  return { rects, lines: placed, titleTop, textBottom };
+}
+
+function menuRects() { return menuLayout().rects; }
 
 const inRect = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
 
@@ -130,11 +188,13 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ---- pointer (touch and mouse)
-let swipeStart = null;
+// A swipe follows only the finger that started it; a menu button needs a press that
+// started on the menu screen (so a finger lifted right after dying presses nothing).
+let swipeStart = null, swipeId = null, menuPointer = null;
 canvas.addEventListener("pointerdown", (e) => {
   unlockAudio();
   const x = e.clientX, y = e.clientY;
-  if (game.state !== "PLAYING") return;
+  if (game.state !== "PLAYING") { menuPointer = e.pointerId; return; }
   const hud = layout.hud;
   if (inRect(hud.mute, x, y)) return toggleMute();
   if (inRect(hud.pause, x, y)) return setPaused(!paused);
@@ -149,6 +209,7 @@ canvas.addEventListener("pointerdown", (e) => {
     }
   }
   swipeStart = [x, y];
+  swipeId = e.pointerId;
   canvas.setPointerCapture?.(e.pointerId);
 });
 canvas.addEventListener("pointermove", (e) => {
@@ -157,18 +218,22 @@ canvas.addEventListener("pointermove", (e) => {
     if (e.pointerType === "mouse") menuRects().forEach((r, i) => { if (inRect(r, x, y)) selected = i; });
     return;
   }
-  if (!swipeStart) return;
+  if (!swipeStart || e.pointerId !== swipeId) return;
   const dir = swipeDirection(x - swipeStart[0], y - swipeStart[1]);
   if (dir) {
     game.queueDirection(dir);
     swipeStart = [x, y]; // keep dragging to turn again
   }
 });
-const endSwipe = () => { swipeStart = null; };
+const endSwipe = (e) => {
+  if (e.pointerId === swipeId) { swipeStart = null; swipeId = null; }
+  if (e.pointerId === menuPointer && e.type === "pointercancel") menuPointer = null;
+};
 canvas.addEventListener("pointercancel", endSwipe);
 canvas.addEventListener("pointerup", (e) => {
-  endSwipe();
-  if (game.state === "PLAYING") return;
+  endSwipe(e);
+  if (game.state === "PLAYING" || e.pointerId !== menuPointer) return;
+  menuPointer = null;
   const picked = pickButton(menuRects(), selected, [e.clientX, e.clientY], false, true);
   if (picked !== null) choose(picked);
 });
@@ -342,25 +407,10 @@ function drawOverlay() {
     }
     return;
   }
-  const big = Math.min(48, viewW / 8);
   ctx.fillStyle = game.state === "MENU" ? C.bg : "rgba(0,0,0,0.72)";
   ctx.fillRect(0, 0, viewW, viewH);
-  const rects = menuRects();
-  const titleY = Math.max(50, rects[0].y - (game.state === "MENU" ? 120 : 110));
-  if (game.state === "MENU") {
-    text("SNAKE GAME", viewW / 2, titleY, big, C.snake, "center", "800");
-    text("ELITE EDITION", viewW / 2, titleY + big * 0.85, big * 0.38, "#b4b4c8", "center", "600");
-    const best = game.highScores[0]?.score ?? 0;
-    text(`BEST SCORE: ${best}`, viewW / 2, titleY + big * 1.6, 15, "#c8c8c8", "center");
-    text(isTouch ? "Swipe or use the arrow buttons" : "Arrow keys / WASD · P pause · M mute", viewW / 2, rects[rects.length - 1].y + 80, 13, "#8c8ca0", "center");
-  } else if (game.state === "GAME_OVER") {
-    text("GAME OVER", viewW / 2, titleY, big, C.food, "center", "800");
-    text(`FINAL SCORE: ${game.score}`, viewW / 2, titleY + big * 1.2, 20, C.text, "center");
-    if (!isTouch) text("R to restart", viewW / 2, rects[rects.length - 1].y + 80, 13, "#8c8ca0", "center");
-  } else {
-    text(game.finalClear ? "ALL CLEAR!" : "VICTORY!", viewW / 2, titleY, big, C.gold, "center", "800");
-    text(game.finalClear ? `FINAL SCORE: ${game.score}` : `LEVEL ${game.difficulty} CLEARED!`, viewW / 2, titleY + big * 1.2, 20, C.text, "center");
-  }
+  const { rects, lines } = menuLayout();
+  for (const l of lines) text(l.text, viewW / 2, l.y, l.size, l.color, "center", l.weight);
   game.options().forEach((label, i) => {
     const r = rects[i];
     roundRect(r.x, r.y, r.w, r.h, 10, i === selected ? C.buttonSelect : C.button);
@@ -387,4 +437,4 @@ requestAnimationFrame(frame);
 
 // For automated browser checks
 window.__game = game;
-window.__ui = { menuRects, layout: () => layout, paused: () => paused };
+window.__ui = { menuRects, menuLayout, layout: () => layout, paused: () => paused };
